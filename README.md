@@ -25,11 +25,11 @@ Download in [Github Release](https://github.com/Neamyoo-dev/Winisland-Mirror/rel
 Install the **Rust** toolchain, which includes **Cargo**, then run:
 
 ```cmd
-git clone https://github.com/Neamyoo-dev/Winisland-Mirror.git
+git clone https://github.com/sandri-kun/RustWinIsland.git
 
-cd Winisland-Mirror
+cd RustWinIsland
 
-cargo build --release
+cargo run --release
 ```
 
 ## Privacy
