@@ -1,0 +1,127 @@
+name: PR Check
+
+on:
+  pull_request:
+    branches: [ "master", "main" ]
+
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the previous run. Without this, a branch
+# amended five times pays for five full runs.
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental artifacts are never reused between CI runs and only cost disk.
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  # Always runs, so the required contexts below always report. A job skipped by
+  # a path filter never reports, which leaves the PR permanently unmergeable.
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.diff.outputs.rust }}
+      web: ${{ steps.diff.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect build changes
+        id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA...HEAD")
+          printf '%s\n' "$changed"
+          if printf '%s\n' "$changed" | grep -E '\.(rs|sksl)$|(^|/)Cargo\.(toml|lock)$|^resources/|^packaging/Prepare-SpeechRuntime\.ps1$|^\.github/workflows/pr-check\.yml$' > /dev/null; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+          fi
+          if printf '%s\n' "$changed" | grep -E '^Page/|^Changelog(-zh)?\.md$|^crates/winisland-plugin-api/ChangeLog\.md$|^resources/(icon-dark\.ico|in_app/settings/(settings|widget)\.png)$|^\.github/workflows/pr-check\.yml$' > /dev/null; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "web=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  fmt:
+    needs: classify
+    if: needs.classify.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    needs: classify
+    if: needs.classify.outputs.rust == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Prepare speech runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./packaging/Prepare-SpeechRuntime.ps1 -Profile dev
+
+      - name: Run Clippy (warnings as errors)
+        run: cargo clippy --workspace --locked -- -D warnings
+
+  web:
+    needs: classify
+    if: needs.classify.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Page/package-lock.json
+      - name: Install website dependencies
+        working-directory: Page
+        run: npm ci
+      - name: Build website
+        working-directory: Page
+        run: npm run build
+
+  # Required context. Reports success after relevant checks pass or are skipped.
+  check:
+    if: always()
+    needs: [classify, fmt, clippy, web]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify outcomes
+        env:
+          CLASSIFY: ${{ needs.classify.result }}
+          FMT: ${{ needs.fmt.result }}
+          CLIPPY: ${{ needs.clippy.result }}
+          WEB: ${{ needs.web.result }}
+        run: |
+          fail=0
+          [ "$CLASSIFY" = "success" ] || { echo "classify: $CLASSIFY"; fail=1; }
+          for pair in "fmt:$FMT" "clippy:$CLIPPY" "web:$WEB"; do
+            name=${pair%%:*}
+            result=${pair#*:}
+            case "$result" in
+              success|skipped) echo "$name: $result";;
+              *) echo "$name: $result"; fail=1;;
+            esac
+          done
+          exit $fail

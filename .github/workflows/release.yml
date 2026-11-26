@@ -1,0 +1,235 @@
+name: Release App
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version number (e.g., 1.0.0, 1.0.0.1 for package-only, or 2.0.1-pre1 for prerelease)'
+        required: true
+        type: string
+      package_only:
+        description: 'Build a signed installer artifact without publishing a release'
+        required: false
+        default: false
+        type: boolean
+      application_commit:
+        description: 'Optional full application commit SHA for package-only builds; packaging uses the workflow commit'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Validate build inputs
+      id: build-inputs
+      shell: pwsh
+      env:
+        REQUESTED_VERSION: ${{ inputs.version }}
+        PACKAGE_ONLY: ${{ inputs.package_only }}
+        APPLICATION_COMMIT: ${{ inputs.application_commit }}
+      run: |
+        $version = $env:REQUESTED_VERSION.TrimStart('v', 'V')
+        $pattern = if ($env:PACKAGE_ONLY -eq 'true') {
+          '^(\d+\.\d+\.\d+(?:\.\d+)?)(?:-([0-9A-Za-z][0-9A-Za-z.\-]*))?$'
+        } else {
+          '^(\d+\.\d+\.\d+)(?:-([0-9A-Za-z][0-9A-Za-z.\-]*))?$'
+        }
+        $match = [regex]::Match($version, $pattern)
+        if (-not $match.Success) {
+          throw 'Use three numeric version components (four for package-only builds), optionally followed by a prerelease suffix such as -pre1.'
+        }
+        $baseVersion = $match.Groups[1].Value
+        $prerelease = $match.Groups[2].Value
+
+        if (@($baseVersion.Split('.') | Where-Object { [decimal]$_ -gt 65535 }).Count -ne 0) {
+          throw 'Each Windows package version component must be at most 65535.'
+        }
+
+        # Windows packaging needs a four-part numeric version.
+        $parts = $baseVersion.Split('.')
+        if ($parts.Count -eq 3) { $parts += '0' }
+        $revision = [int]$parts[3]
+        if ($prerelease) {
+          if ($prerelease -notmatch '(\d+)$') {
+            throw 'Prerelease suffix must end with a number (e.g., -pre1).'
+          }
+          $preNumber = [int]$Matches[1]
+          if ($preNumber -gt 65535) {
+            throw 'Prerelease number in the version is too large for Windows packaging.'
+          }
+          $revision = $preNumber
+        }
+        $packageVersion = "$($parts[0]).$($parts[1]).$($parts[2]).$revision"
+        $isPrerelease = if ($prerelease) { 'true' } else { 'false' }
+
+        if ($env:APPLICATION_COMMIT) {
+          if ($env:PACKAGE_ONLY -ne 'true' -or $env:APPLICATION_COMMIT -notmatch '^[0-9a-fA-F]{40}$') {
+            throw 'An application commit must be a full SHA and requires package_only.'
+          }
+        }
+        "package_version=$packageVersion" >> $env:GITHUB_OUTPUT
+        "is_prerelease=$isPrerelease" >> $env:GITHUB_OUTPUT
+
+    - name: Select application source
+      if: inputs.package_only && inputs.application_commit != ''
+      shell: pwsh
+      env:
+        APPLICATION_COMMIT: ${{ inputs.application_commit }}
+        PACKAGING_COMMIT: ${{ github.sha }}
+      run: |
+        git fetch --no-tags --depth=1 origin $env:APPLICATION_COMMIT
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to fetch application source.' }
+        git checkout --detach $env:APPLICATION_COMMIT
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to select application source.' }
+        git restore --source $env:PACKAGING_COMMIT --worktree -- packaging
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to restore packaging source.' }
+
+    - name: Set up Python
+      if: ${{ !inputs.package_only }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.x'
+
+    - name: Extract Release Notes
+      if: ${{ !inputs.package_only }}
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+      run: |
+        python .github/scripts/extract_changelog.py "$env:RELEASE_VERSION"
+
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Verify application version
+      if: ${{ !inputs.package_only }}
+      shell: pwsh
+      env:
+        REQUESTED_VERSION: ${{ inputs.version }}
+      run: |
+        $metadata = cargo metadata --locked --no-deps --format-version 1
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to read the application version.' }
+        $version = ($metadata | ConvertFrom-Json).packages |
+          Where-Object { $_.name -eq 'WinIsland' } |
+          Select-Object -ExpandProperty version
+        $requested = $env:REQUESTED_VERSION.TrimStart('v', 'V') -replace '-.*$', ''
+        $cargoBase = $version -replace '-.*$', ''
+        if ($requested -cne $cargoBase) {
+          throw "Release version must match the application version: $version"
+        }
+
+    - name: Rust Cache
+      uses: swatinem/rust-cache@v2
+
+    - name: Install dependencies
+      run: |
+        choco install ninja innosetup -y
+
+    - name: Prepare speech runtime
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: ./packaging/Prepare-SpeechRuntime.ps1
+
+    - name: Build Release
+      run: cargo build --release --locked --features lingosoul --verbose
+      env:
+        WINISLAND_PACKAGE_CHANNEL: stable
+
+    - name: Restore identity signing certificate
+      shell: pwsh
+      env:
+        WINISLAND_MSIX_CERT_PFX_BASE64: ${{ secrets.WINISLAND_MSIX_CERT_PFX_BASE64 }}
+      run: |
+        if ([string]::IsNullOrWhiteSpace($env:WINISLAND_MSIX_CERT_PFX_BASE64)) {
+          throw 'WINISLAND_MSIX_CERT_PFX_BASE64 is not configured.'
+        }
+        $certificatePath = Join-Path $env:RUNNER_TEMP 'winisland-identity.pfx'
+        [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:WINISLAND_MSIX_CERT_PFX_BASE64))
+        "WINISLAND_MSIX_CERT_PATH=$certificatePath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+    - name: Build Installer
+      shell: pwsh
+      env:
+        WINISLAND_MSIX_CERT_PASSWORD: ${{ secrets.WINISLAND_MSIX_CERT_PASSWORD }}
+        PACKAGE_VERSION: ${{ steps.build-inputs.outputs.package_version }}
+      run: |
+        if ([string]::IsNullOrWhiteSpace($env:WINISLAND_MSIX_CERT_PASSWORD)) {
+          throw 'WINISLAND_MSIX_CERT_PASSWORD is not configured.'
+        }
+        .\packaging\installer\Build-Installer.ps1 `
+          -Channel stable `
+          -Version $env:PACKAGE_VERSION `
+          -CertificatePath $env:WINISLAND_MSIX_CERT_PATH `
+          -CertificatePassword $env:WINISLAND_MSIX_CERT_PASSWORD `
+          -OutputDirectory .\target\installer\stable
+
+    - name: Record installer provenance
+      if: inputs.package_only
+      shell: pwsh
+      env:
+        PACKAGE_VERSION: ${{ steps.build-inputs.outputs.package_version }}
+        PACKAGING_COMMIT: ${{ github.sha }}
+      run: |
+        $installer = '.\target\installer\stable\installer\WinIsland-Setup.exe'
+        $signature = Get-AuthenticodeSignature $installer
+        if ($null -eq $signature.SignerCertificate) { throw 'Installer is not signed.' }
+        @{
+          package_version = $env:PACKAGE_VERSION
+          channel = 'stable'
+          application_commit = (git rev-parse HEAD)
+          packaging_commit = $env:PACKAGING_COMMIT
+          sha256 = (Get-FileHash $installer -Algorithm SHA256).Hash
+          signer_thumbprint = $signature.SignerCertificate.Thumbprint
+        } | ConvertTo-Json | Set-Content '.\target\installer\stable\installer\provenance.json'
+
+    - name: Upload signed installer
+      if: inputs.package_only
+      uses: actions/upload-artifact@v4
+      with:
+        name: WinIsland-stable-${{ steps.build-inputs.outputs.package_version }}
+        if-no-files-found: error
+        path: |
+          target/installer/stable/installer/WinIsland-Setup.exe
+          target/installer/stable/installer/provenance.json
+
+    - name: Determine Tag Name
+      if: ${{ !inputs.package_only }}
+      shell: bash
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+      run: |
+        VERSION="$RELEASE_VERSION"
+        if [[ "$VERSION" =~ ^[vV] ]]; then
+          echo "TAG_NAME=$VERSION" >> $GITHUB_ENV
+        else
+          echo "TAG_NAME=v$VERSION" >> $GITHUB_ENV
+        fi
+
+    - name: Create GitHub Release
+      if: ${{ !inputs.package_only }}
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ env.TAG_NAME }}
+        target_commitish: ${{ github.sha }}
+        name: ${{ env.TAG_NAME }}
+        body_path: release_notes.txt
+        draft: false
+        prerelease: ${{ steps.build-inputs.outputs.is_prerelease == 'true' }}
+        files: |
+          target/installer/stable/installer/WinIsland-Setup.exe
+        make_latest: ${{ steps.build-inputs.outputs.is_prerelease != 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Refresh website download
+      if: ${{ !inputs.package_only }}
+      shell: bash
+      run: gh workflow run rust.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}" -f docs_only=true
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

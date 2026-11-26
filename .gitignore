@@ -1,0 +1,15 @@
+/target/
+/release_notes.txt
+
+.idea/
+/.claude/
+/.local/
+/.planning/
+/.trae/
+/my-winisland-plugin/
+
+/Page/node_modules/
+/Page/dist/
+/Page/*.tsbuildinfo
+/Page/changelog.md
+/Page/zh/changelog.md
