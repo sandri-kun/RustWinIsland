@@ -1,38 +1,102 @@
 <p align="center">
-  <img src="resources/info-zh.png" width="350">
+  <img src="resources/info-zh.png" width="380" alt="RustWinIsland 图标">
 </p>
 
-# WinIsland
+# RustWinIsland
 
 [English](./README.md) | 简体中文
 
-> [!IMPORTANT]
-> **本仓库是个人镜像。** 它是 WinIsland 源码及其完整历史的个人副本，在原始组织不可访问之后保留下来。
->
-> 本仓库**不接受任何 PR 和 Issue**。在这里提交的任何内容都会被直接关闭，不做审核。没有支持承诺，也没有发布计划。
+**RustWinIsland** 是专为 Windows 10/11 打造的高性能**灵动岛（Dynamic Island）**体验应用。基于 **Rust** 纯原生开发，搭载 **DirectX 12 / DirectComposition** 硬件加速渲染引擎。
 
-WinIsland 为 Windows 带来**灵动岛**体验。
+深度整合 Windows 系统媒体传输控制（SMTC）、实时动态歌词、音频频谱可视化、桌面实用组件、插件生态以及内置的语音与 AI 助手。
 
-## 下载
+---
 
-下载在[Github Release](https://github.com/Neamyoo-dev/Winisland-Mirror/releases/)
+## 🌟 核心特性
 
-## 构建项目
+### 🎵 媒体与音频体验
+- **原生 SMTC 集成**：支持 Spotify、Apple Music、Tidal、网易云音乐、主流浏览器（Chrome、Edge 等）及本地播放器。
+- **实时同步歌词**：支持紧凑与浮动歌词展示，提供模糊歌词匹配、多语言与音译/副歌词显示。
+- **自适应音频频谱**：基于实时音频 FFT 的动态频谱柱，颜色自适应提取自当前播放的专辑封面。
+- **音频控制**：随时切换输出设备，支持滚轮调节音量与拖动播放进度。
 
-安装包含 **Cargo** 的 **Rust** 工具链，然后运行：
+### 💎 次世代视觉与美学
+- **流体玻璃效果（Liquid Glass）**：具备真实光学折射、色散、边缘高光与可调节暗调的流体玻璃着色器。
+- **录屏与直播保护**：采用 `WDA_EXCLUDEFROMCAPTURE` 机制，在截图或录屏软件中无缝隐匿，不干扰录制内容。
+- **毛玻璃与亚克力效果**：轻量级半透明磨砂风格，支持自定义模糊强度。
+- **多显示器与混合 DPI 适配**：跨不同缩放比例和分辨率的屏幕均能平滑定位与渲染。
 
-```cmd
-git clone https://github.com/Neamyoo-dev/Winisland-Mirror.git
+### 🤖 LingoSoul AI 助手 (v2.0+)
+- **内置智能助手**：可在灵动岛上一键唤起语音与文字交互。
+- **自定义 AI 端点**：自由配置兼容 OpenAI、Claude、Ollama 等接口的 API 服务。
+- **语音与唤醒词支持**：集成 Sherpa-ONNX 运行时，支持离线唤醒词检测与本地语音识别模型下载。
+- **多功能交互卡片**：快捷设置计时器、查询天气、打开程序与网址、执行系统辅助指令。
 
-cd Winisland-Mirror
+### 🧩 模块化插件与桌面组件
+- **ABI v2 插件系统**：沙箱化、高扩展性的插件体系（`winisland-plugin-api`），无需修改核心代码即可扩展功能。
+- **硬件资源监控**：实时呈现 CPU、内存、独立 GPU（GPU 0, GPU 1 等）占用率及网络上下行速度。
+- **系统小工具**：节假日日历、多段计时器、剪贴板交互以及麦克风/摄像头占用提示灯。
 
+---
+
+## 🚀 v2.0+ 最新更新
+
+- **全面集成 LingoSoul**：内置 AI 智能体，支持快捷手势或长按唤起对话。
+- **离线语音模型管理**：支持在应用内直接下载与解压语音识别模型。
+- **模糊歌词搜索**：增强歌词匹配算法，允许相似标题/歌手并放宽音轨时长比对。
+- **优化 Liquid Glass 性能**：大幅降低后台空闲状态下的 CPU/GPU 开销，背景刷新更为平滑。
+- **扩展插件 API v2**：新增更多宿主交互能力，支持自定义页面与微件拓展。
+- **全屏智能避让**：全屏游戏与影视时自动隐匿，调节音量/亮度时临时浮现提示。
+
+---
+
+## 📦 快速上手
+
+### 环境要求
+
+- **Windows 10 (1903+)** 或 **Windows 11**（推荐 64 位）。
+- **Visual Studio C++ 生成工具**（MSVC 工具链）。
+- **Rust 工具链**（包含最新版 Cargo）。
+
+### 构建与运行
+
+克隆本仓库并在 Release 模式下编译：
+
+```bash
+git clone https://github.com/sandri-kun/RustWinIsland.git
+cd RustWinIsland
+
+# 开发环境运行
+cargo run
+
+# 编译优化后的 Release 版本
 cargo build --release
 ```
 
-## 隐私
+编译生成的可执行文件与运行依赖位于 `target/release/WinIsland.exe`。
 
-WinIsland 不收集任何遥测数据。有关其处理的信息及需要联网的功能，请参阅[隐私政策](PRIVACY-zh.md)。
+---
 
-## 许可证
+## ⌨️ 常用快捷键与手势
 
-本项目采用 [GNU General Public License v3.0](LICENSE) 许可证。
+| 手势 / 快捷键 | 功能说明 |
+| --- | --- |
+| **点击紧凑灵动岛** | 展开 / 收起灵动岛视图 |
+| **紧凑模式水平轻扫** | 临时隐藏或恢复媒体与小组件显示 |
+| **向下轻扫** | 打开 LingoSoul AI 对话面板 |
+| **在展开指示点上滚动** | 切换不同展示页面（音乐、小组件、日历等） |
+| `Ctrl + Alt + H` | 手动显示 / 隐藏灵动岛 |
+
+---
+
+## 🛡️ 隐私与性能
+
+- **零遥测收集**：RustWinIsland 不搜集任何用户遥测、使用习惯或个人隐私数据。
+- **超低资源占用**：严格按需渲染（Event-driven），空闲时几乎不占用 CPU。
+- 详情请查阅 [PRIVACY-zh.md](PRIVACY-zh.md)。
+
+---
+
+## 📄 许可证
+
+本项目基于 [GNU General Public License v3.0](LICENSE) 协议开源。
