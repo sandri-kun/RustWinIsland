@@ -22,6 +22,92 @@ fn status(result: Result<(), PluginStatus>) -> PluginStatus {
     result.err().unwrap_or(PluginStatus::Ok)
 }
 
+pub unsafe extern "C" fn set_drop_target(
+    context: *mut c_void,
+    token: PluginToken,
+    id: WidgetId,
+) -> PluginStatus {
+    status((|| {
+        // SAFETY: The plugin keeps the host context live for this call.
+        let host = unsafe { access(context, token, CAP_DRAG_DROP)? };
+        if id != WidgetId::INVALID {
+            target(host, token, id)?;
+            let state = host.state.lock().map_err(|_| PluginStatus::Internal)?;
+            if !state
+                .widgets
+                .get(&id.get())
+                .and_then(|r| r.surface)
+                .is_some_and(|s| s.kind == SURFACE_PAGE && s.flags & SURFACE_ENABLED != 0)
+            {
+                return Err(PluginStatus::InvalidArgument);
+            }
+        }
+        let mut state = host
+            .extensions
+            .state
+            .lock()
+            .map_err(|_| PluginStatus::Internal)?;
+        if state.drop_target.is_some_and(|(owner, _)| owner != token) {
+            return Err(PluginStatus::LimitExceeded);
+        }
+        state.drop_target = (id != WidgetId::INVALID).then_some((token, id.get()));
+        drop(state);
+        host.extensions.changed();
+        Ok(())
+    })())
+}
+
+pub unsafe extern "C" fn begin_item_drag(
+    context: *mut c_void,
+    token: PluginToken,
+    id: WidgetId,
+    kind: u32,
+    value: Utf8Slice,
+    sequence: *mut u64,
+) -> PluginStatus {
+    status((|| {
+        // SAFETY: The caller supplies live context and payload storage until return.
+        let host = unsafe { access(context, token, CAP_DRAG_DROP)? };
+        target(host, token, id)?;
+        if sequence.is_null() || !matches!(kind, DROP_FILE | DROP_TEXT | DROP_LINK) {
+            return Err(PluginStatus::InvalidArgument);
+        }
+        // SAFETY: The ABI caller provides readable bytes of the declared length.
+        let value = unsafe { read_utf8(value, 1024 * 1024)? };
+        if value.is_empty()
+            || value.contains('\0')
+            || (kind == DROP_FILE && !std::path::Path::new(&value).is_absolute())
+        {
+            return Err(PluginStatus::InvalidArgument);
+        }
+        let mut state = host
+            .extensions
+            .state
+            .lock()
+            .map_err(|_| PluginStatus::Internal)?;
+        if !state
+            .presentations
+            .iter()
+            .any(|p| p.target == id.get() && p.interactive)
+        {
+            return Err(PluginStatus::InvalidArgument);
+        }
+        let request = state.request(
+            token,
+            HostRequest::Drag {
+                page: id.get(),
+                kind,
+                value,
+            },
+        )?;
+        // SAFETY: The checked output is writable for the duration of the call.
+        unsafe { *sequence = request };
+        drop(state);
+        host.extensions.changed();
+        Ok(())
+    })())
+}
+
 unsafe fn access<'a>(
     context: *mut c_void,
     token: PluginToken,

@@ -343,3 +343,5 @@ lingosoul_request_failed=请求失败：{}
 lingosoul_microphone_failed=麦克风不可用：{}
 lingosoul_microphone_reconnecting=正在重新连接麦克风，仍可使用文字对话：{}
 lingosoul_wake_warning=部分唤醒词不可用，仍可手动唤醒：{}
+page_shelf=暂存架
+plugin_shelf_description=临时存放文件、文本和链接，再拖出到其他应用。

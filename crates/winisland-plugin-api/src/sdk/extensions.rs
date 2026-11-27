@@ -19,6 +19,35 @@ pub struct MediaSessions(Host);
 pub struct Assistant(Host);
 
 impl Host {
+    pub fn set_drop_target(&self, page: WidgetId) -> Result<(), Error> {
+        let table = self.query::<DragDropApiV2>(IFACE_DRAG_DROP)?;
+        let function = table
+            .set_target
+            .ok_or(Error::MissingFunction("drag_drop.set_target"))?;
+        // SAFETY: The host remains live and validates the page's ownership.
+        success(unsafe { function(table.prefix.context, self.token, page) })
+    }
+
+    pub fn drag_item(&self, page: WidgetId, kind: u32, value: &str) -> Result<u64, Error> {
+        let table = self.query::<DragDropApiV2>(IFACE_DRAG_DROP)?;
+        let function = table
+            .begin
+            .ok_or(Error::MissingFunction("drag_drop.begin"))?;
+        let mut sequence = 0;
+        // SAFETY: The borrowed payload and writable sequence remain live through the call.
+        success(unsafe {
+            function(
+                table.prefix.context,
+                self.token,
+                page,
+                kind,
+                Utf8Slice::borrowed(value),
+                &mut sequence,
+            )
+        })?;
+        Ok(sequence)
+    }
+
     pub fn supports(&self, interface: u32) -> bool {
         self.query::<TablePrefix>(interface).is_ok()
     }

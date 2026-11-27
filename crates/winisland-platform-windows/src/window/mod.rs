@@ -1,4 +1,5 @@
 mod attrs;
+mod drag_drop;
 mod hit_test;
 mod r#loop;
 pub(crate) mod styles;
@@ -32,6 +33,7 @@ pub use r#loop::wake;
 pub struct WindowsWindowSystem;
 
 struct WindowRecord {
+    drop_target: Option<drag_drop::Registration>,
     plugin_capture: bool,
     plugin_keyboard: bool,
     host_backdrop: Option<Rc<HostBackdrop>>,
@@ -92,6 +94,7 @@ fn register_window(
     }
     let id = WindowId(u64::from(window.id()));
     let record = WindowRecord {
+        drop_target: None,
         plugin_capture: false,
         plugin_keyboard: false,
         host_backdrop: None,
@@ -312,6 +315,35 @@ impl WindowSystem for WindowsWindowSystem {
         r#loop::exit();
     }
 
+    fn drag_item(
+        &self,
+        id: WindowId,
+        item: winisland_platform::DragItem,
+    ) -> Result<bool, PlatformError> {
+        let ready = WINDOWS.with(|windows| {
+            windows
+                .borrow()
+                .get(&id)
+                .is_some_and(|r| r.drop_target.is_some())
+        });
+        if !ready {
+            return Err(PlatformError::Unavailable("OLE drop registration"));
+        }
+        drag_drop::drag(item)
+    }
+
+    fn set_drop_acceptance(&self, id: WindowId, files: bool, text: bool) {
+        WINDOWS.with(|windows| {
+            if let Some(registration) = windows
+                .borrow()
+                .get(&id)
+                .and_then(|r| r.drop_target.as_ref())
+            {
+                registration.set_acceptance(files, text);
+            }
+        });
+    }
+
     fn create_overlay(&self, spec: OverlaySpec) -> Result<WindowId, PlatformError> {
         r#loop::with_active_event_loop(|event_loop| {
             let backdrop = create_window(event_loop, attrs::backdrop_attributes())?;
@@ -331,7 +363,22 @@ impl WindowSystem for WindowsWindowSystem {
                 styles::enforce_overlay_window_styles(HWND(hwnd as *mut _), true);
             }
             input.sync(&window);
-            Ok(register_window(window, Some(backdrop), Some(input)))
+            let input_hwnd = window_hwnd(&input.window)
+                .ok_or(PlatformError::Unavailable("Win32 input window handle"))?;
+            let id = register_window(window, Some(backdrop), Some(input));
+            let registration = match drag_drop::Registration::new(HWND(input_hwnd as *mut _), id) {
+                Ok(registration) => registration,
+                Err(error) => {
+                    self.destroy_window(id);
+                    return Err(error);
+                }
+            };
+            WINDOWS.with(|windows| {
+                if let Some(record) = windows.borrow_mut().get_mut(&id) {
+                    record.drop_target = Some(registration);
+                }
+            });
+            Ok(id)
         })
         .ok_or(PlatformError::Unavailable("active event loop"))?
     }

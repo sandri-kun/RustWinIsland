@@ -23,7 +23,11 @@ impl App {
                 && is_left_button_pressed())
     }
 
-    pub(super) fn update_hit_regions(&self, window: &WindowRef, plugin_captured: bool) {
+    pub(in crate::window::app) fn update_hit_regions(
+        &self,
+        window: &WindowRef,
+        plugin_captured: bool,
+    ) {
         use winisland_platform::{HitRegion, Rect};
         use winisland_render::{Path, Point};
 
@@ -309,7 +313,7 @@ impl App {
         window: &WindowRef,
         is_hovering_visible: bool,
     ) {
-        if self.fullscreen_hide_active() {
+        if self.fullscreen_hide_active() || self.plugin_ui.drop_restore.is_some() {
             return;
         }
         if self.expanded && self.expanded_pages().is_empty() {

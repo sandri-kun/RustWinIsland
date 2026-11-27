@@ -106,12 +106,30 @@ pub enum PlatformEvent {
         id: WindowId,
         path: PathBuf,
     },
+    DragEntered {
+        id: WindowId,
+    },
+    DragLeft {
+        id: WindowId,
+    },
+    DroppedItems {
+        id: WindowId,
+        items: Vec<DragItem>,
+    },
     /// Desktop composition changed; consumers may recreate rendering resources now.
     CompositionChanged,
     /// A deduplicated external wake was delivered; the pending flag is already cleared.
     Wake,
     /// Loop is exiting; this is delivered immediately before `on_exit`.
     Exiting,
+}
+
+/// Owned data exchanged with another application. Files remain at their original paths.
+#[derive(Clone, Debug)]
+pub enum DragItem {
+    File(PathBuf),
+    Text(String),
+    Link(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

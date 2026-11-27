@@ -37,6 +37,7 @@ pub(super) fn overlay_attributes(spec: OverlaySpec, owner: isize) -> WindowAttri
 pub(super) fn input_attributes(spec: OverlaySpec, owner: isize) -> WindowAttributes {
     overlay_attributes(spec, owner)
         .with_title("WinIsland Input")
+        .with_drag_and_drop(false)
         .with_resizable(false)
 }
 

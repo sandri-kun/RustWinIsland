@@ -57,6 +57,11 @@ pub struct AssistantTool {
 }
 
 pub enum HostRequest {
+    Drag {
+        page: u64,
+        kind: u32,
+        value: String,
+    },
     Command {
         name: String,
         data: Vec<u8>,
@@ -97,6 +102,7 @@ pub(crate) struct Timer {
 
 #[derive(Default)]
 pub(crate) struct State {
+    pub drop_target: Option<(PluginToken, u64)>,
     pub callbacks: HashMap<u64, Callback>,
     pub commands: HashMap<u64, Command>,
     pub assistant_tools: HashMap<u64, AssistantTool>,
@@ -138,6 +144,34 @@ impl Default for Extensions {
 }
 
 impl Extensions {
+    pub fn drop_target(&self) -> Option<u64> {
+        self.state.lock().ok()?.drop_target.map(|(_, page)| page)
+    }
+
+    pub fn drop_event(&self, mut event: Event) -> Result<(), PluginStatus> {
+        let mut state = self.state.lock().map_err(|_| PluginStatus::Internal)?;
+        let (token, page) = state.drop_target.ok_or(PluginStatus::StaleHandle)?;
+        event.kind = EVENT_INPUT;
+        event.target = page;
+        let callbacks: Vec<_> = state
+            .callbacks
+            .iter()
+            .filter_map(|(id, callback)| {
+                (callback.token == token
+                    && callback.target == page
+                    && callback.mask & EVENT_INPUT != 0
+                    && callback.timer.is_none())
+                .then_some(*id)
+            })
+            .collect();
+        if callbacks.is_empty() {
+            return Err(PluginStatus::StaleHandle);
+        }
+        for id in callbacks {
+            state.enqueue(id, event.clone())?;
+        }
+        Ok(())
+    }
     pub fn set_wake(&self, wake: Arc<dyn Fn() + Send + Sync>) {
         if let Ok(mut callback) = self.wake.lock() {
             *callback = Some(wake);
@@ -539,6 +573,9 @@ impl Extensions {
                 }
             }
             state.workers.remove(&token);
+            if state.drop_target.is_some_and(|(owner, _)| owner == token) {
+                state.drop_target = None;
+            }
             state.requests.retain(|request| request.token != token);
         }
         self.changed();
@@ -546,6 +583,9 @@ impl Extensions {
 
     pub(crate) fn remove_target(&self, target: u64) {
         if let Ok(mut state) = self.state.lock() {
+            if state.drop_target.is_some_and(|(_, page)| page == target) {
+                state.drop_target = None;
+            }
             state.presentations.retain(|p| p.target != target);
             state.next_presentations.retain(|p| p.target != target);
             state.regions.remove(&target);

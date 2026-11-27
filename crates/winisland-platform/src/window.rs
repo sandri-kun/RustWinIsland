@@ -2,7 +2,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use crate::{
-    AppHandler, BackdropCaptureFrame, BackdropCaptureRequest, CursorKind, HitRegion,
+    AppHandler, BackdropCaptureFrame, BackdropCaptureRequest, CursorKind, DragItem, HitRegion,
     HostBackdropParams, MonitorId, MonitorInfo, OverlaySpec, OverlayStyles, PlatformError,
     SettingsSpec, Theme, WindowId, WindowPosition, WindowSize,
 };
@@ -95,6 +95,10 @@ pub trait WindowSystem {
     fn set_hit_regions(&self, id: WindowId, regions: &[HitRegion]);
     /// Starts native window dragging; missing or denied windows are ignored.
     fn begin_drag(&self, id: WindowId);
+    /// Runs a native copy drag on the window thread; false means the user cancelled it.
+    fn drag_item(&self, id: WindowId, item: DragItem) -> Result<bool, PlatformError>;
+    /// Controls native drop feedback; file-only mode preserves package installation.
+    fn set_drop_acceptance(&self, id: WindowId, files: bool, text: bool);
     /// Changes minimization; a missing window is ignored.
     fn set_minimized(&self, id: WindowId, minimized: bool);
     /// Changes maximization; a missing window is ignored.

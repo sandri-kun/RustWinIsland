@@ -19,6 +19,9 @@ impl App {
         if let Some(win) = self.window
             && win.id() == id
         {
+            if self.route_drop_input(&event) {
+                return;
+            }
             if self.route_lingosoul_input(&event) {
                 return;
             }
@@ -790,7 +793,10 @@ fn event_window_id(event: &PlatformEvent) -> Option<WindowId> {
         | PlatformEvent::ImeCommit { id, .. }
         | PlatformEvent::ImeComposition { id, .. }
         | PlatformEvent::Touch { id, .. }
-        | PlatformEvent::DroppedFile { id, .. } => Some(*id),
+        | PlatformEvent::DroppedFile { id, .. }
+        | PlatformEvent::DragEntered { id }
+        | PlatformEvent::DragLeft { id }
+        | PlatformEvent::DroppedItems { id, .. } => Some(*id),
         _ => None,
     }
 }

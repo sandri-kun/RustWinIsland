@@ -29,6 +29,12 @@ pub const INPUT_BLUR: u32 = 11;
 pub const INPUT_CANCEL: u32 = 12;
 pub const INPUT_DROP: u32 = 13;
 pub const INPUT_COMPOSITION: u32 = 14;
+pub const INPUT_DRAG_ENTER: u32 = 15;
+pub const INPUT_DRAG_LEAVE: u32 = 16;
+/// INPUT_DROP.code identifies the UTF-8 payload; paths are absolute, one per event.
+pub const DROP_FILE: u32 = 1;
+pub const DROP_TEXT: u32 = 2;
+pub const DROP_LINK: u32 = 3;
 pub const INPUT_POINTER: u32 = 1 << 0;
 pub const INPUT_SCROLL: u32 = 1 << 1;
 pub const INPUT_KEYBOARD: u32 = 1 << 2;

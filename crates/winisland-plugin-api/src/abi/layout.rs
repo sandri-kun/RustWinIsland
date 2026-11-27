@@ -32,6 +32,15 @@ const _: () = {
 };
 
 assert_layout!(
+    DragDropApiV2,
+    32,
+    8,
+    prefix = 0,
+    set_target = 16,
+    begin = 24
+);
+
+assert_layout!(
     ActivityApiV2,
     40,
     8,

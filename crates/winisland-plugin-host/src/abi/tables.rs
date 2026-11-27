@@ -1,8 +1,8 @@
 use crate::services::extensions;
 use std::ffi::c_void;
 use winisland_plugin_api::{
-    ActivityApiV2, AssistantApiV2, CommandApiV2, EventsApiV2, IndicatorApiV2, InputApiV2,
-    MediaSessionApiV2, NotificationApiV2, SurfaceApiV2,
+    ActivityApiV2, AssistantApiV2, CommandApiV2, DragDropApiV2, EventsApiV2, IndicatorApiV2,
+    InputApiV2, MediaSessionApiV2, NotificationApiV2, SurfaceApiV2,
 };
 
 use winisland_plugin_api::abi::{
@@ -18,6 +18,7 @@ use crate::services::{
 };
 
 pub(crate) struct AbiTables {
+    drag_drop: DragDropApiV2,
     activity: ActivityApiV2,
     pub host: PluginHostV2,
     context: ContextApiV2,
@@ -53,6 +54,11 @@ fn prefix<T>(version: u32) -> TablePrefix {
 impl AbiTables {
     pub fn new(host_build: u32) -> Self {
         Self {
+            drag_drop: DragDropApiV2 {
+                prefix: prefix::<DragDropApiV2>(abi::IFACE_VERSION_1),
+                set_target: Some(extensions::set_drop_target),
+                begin: Some(extensions::begin_item_drag),
+            },
             activity: ActivityApiV2 {
                 prefix: prefix::<ActivityApiV2>(abi::IFACE_VERSION_1),
                 create: Some(activity::create),
@@ -193,6 +199,7 @@ impl AbiTables {
     }
 
     pub fn bind(&mut self, context: *mut c_void) {
+        self.drag_drop.prefix.context = context;
         self.activity.prefix.context = context;
         self.system.prefix.context = context;
         self.input.prefix.context = context;
@@ -230,6 +237,7 @@ unsafe extern "C" fn query(
     let runtime = unsafe { &*context.cast::<HostRuntime>() };
     let tables = &runtime.tables;
     match interface {
+        abi::IFACE_DRAG_DROP => (&tables.drag_drop as *const DragDropApiV2).cast(),
         abi::IFACE_ACTIVITY => (&tables.activity as *const ActivityApiV2).cast(),
         abi::IFACE_SYSTEM => (&tables.system as *const SystemApiV2).cast(),
         abi::IFACE_INPUT => (&tables.input as *const InputApiV2).cast(),

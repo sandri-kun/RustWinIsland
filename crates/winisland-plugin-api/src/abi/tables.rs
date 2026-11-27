@@ -6,6 +6,27 @@ use crate::types::v2::{
 use std::ffi::c_void;
 
 use crate::abi::{PluginStatus, TablePrefix};
+
+/// A plugin may nominate one page as the island's temporary drop destination.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DragDropApiV2 {
+    pub prefix: TablePrefix,
+    /// INVALID unregisters the destination. Another registered owner is rejected.
+    pub set_target:
+        Option<unsafe extern "C" fn(*mut c_void, PluginToken, WidgetId) -> PluginStatus>,
+    /// Queues a copy drag; EVENT_RESULT reports completion with the returned sequence.
+    pub begin: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            PluginToken,
+            WidgetId,
+            u32,
+            Utf8Slice,
+            *mut u64,
+        ) -> PluginStatus,
+    >,
+}
 use crate::types::v2::context::{ContextDataV2, HostStateV2, MediaSourceDataV2};
 use crate::types::v2::i18n::TranslationPairV2;
 use crate::types::v2::lyrics::LyricsTransformerDataV2;

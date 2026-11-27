@@ -11,6 +11,7 @@ use crate::ui::expanded::pager::ExpandedPage;
 
 #[derive(Default)]
 pub(super) struct PluginUiState {
+    pub(super) drop_restore: Option<(bool, ExpandedPage)>,
     modifiers: u32,
     pub(super) touch_id: Option<u64>,
     pub(super) pressed_buttons: u32,
@@ -22,11 +23,121 @@ pub(super) struct PluginUiState {
 }
 
 impl App {
+    pub(super) fn route_drop_input(&mut self, event: &PlatformEvent) -> bool {
+        let Some(host) = self.plugin_host.clone() else {
+            return false;
+        };
+        let extensions = &host.runtime().extensions;
+        match event {
+            PlatformEvent::DragEntered { .. } => {
+                let Some(page) = extensions.drop_target() else {
+                    return false;
+                };
+                if !self.visible
+                    || self.fullscreen_hide_active()
+                    || !self.expanded_pages().contains(&ExpandedPage::Plugin(page))
+                {
+                    return false;
+                }
+                self.plugin_ui
+                    .drop_restore
+                    .get_or_insert((self.expanded, self.current_page));
+                self.expanded = true;
+                self.current_page = ExpandedPage::Plugin(page);
+                if self.is_hidden() {
+                    self.reveal_island();
+                }
+                self.idle_timer = Instant::now();
+                if let Err(error) = extensions.drop_event(Event {
+                    detail: INPUT_DRAG_ENTER,
+                    ..Default::default()
+                }) {
+                    log::warn!("Cannot deliver drag entry to plugin: {}", error.code());
+                }
+            }
+            PlatformEvent::DragLeft { .. } => {
+                if let Some((expanded, page)) = self.plugin_ui.drop_restore.take() {
+                    self.expanded = expanded;
+                    self.current_page = page;
+                }
+                if extensions.drop_target().is_some()
+                    && let Err(error) = extensions.drop_event(Event {
+                        detail: INPUT_DRAG_LEAVE,
+                        ..Default::default()
+                    })
+                {
+                    log::warn!("Cannot deliver drag leave to plugin: {}", error.code());
+                }
+            }
+            PlatformEvent::DroppedItems { items, .. } => {
+                if extensions.drop_target().is_none() || self.plugin_ui.drop_restore.is_none() {
+                    if let Some((expanded, page)) = self.plugin_ui.drop_restore.take() {
+                        self.expanded = expanded;
+                        self.current_page = page;
+                    }
+                    for item in items {
+                        if let winisland_platform::DragItem::File(path) = item
+                            && path
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+                        {
+                            self.install_zip_drop(path);
+                        }
+                    }
+                    return true;
+                }
+                self.plugin_ui.drop_restore = None;
+                for item in items {
+                    let (code, value) = match item {
+                        winisland_platform::DragItem::File(path) => {
+                            let Some(value) = path.to_str() else {
+                                log::warn!("Dropped path is not valid Unicode");
+                                continue;
+                            };
+                            (DROP_FILE, value)
+                        }
+                        winisland_platform::DragItem::Text(value) => (DROP_TEXT, value.as_str()),
+                        winisland_platform::DragItem::Link(value) => (DROP_LINK, value.as_str()),
+                    };
+                    if let Err(error) = extensions.drop_event(Event {
+                        detail: INPUT_DROP,
+                        code,
+                        data: value.as_bytes().to_vec(),
+                        ..Default::default()
+                    }) {
+                        log::warn!("Cannot deliver drop to plugin: {}", error.code());
+                    }
+                }
+                self.idle_timer = Instant::now();
+            }
+            _ => return false,
+        }
+        if let Some(window) = self.window {
+            window.request_redraw();
+        }
+        true
+    }
+
     pub(super) fn update_plugin_services(&mut self) {
         let Some(host) = self.plugin_host.clone() else {
             return;
         };
         let extensions = &host.runtime().extensions;
+        let files = self.visible && !self.fullscreen_hide_active();
+        let shelf_available = extensions
+            .drop_target()
+            .is_some_and(|page| self.expanded_pages().contains(&ExpandedPage::Plugin(page)));
+        if let Some(window) = self.window {
+            crate::platform::window().set_drop_acceptance(
+                window.id(),
+                files,
+                files && shelf_available,
+            );
+        }
+        if !shelf_available && let Some((expanded, page)) = self.plugin_ui.drop_restore.take() {
+            self.expanded = expanded;
+            self.current_page = page;
+        }
         self.update_plugin_media();
         let commands = extensions.commands();
         let bindings: Vec<_> = commands
@@ -82,6 +193,36 @@ impl App {
                 continue;
             }
             let status = match request.action {
+                HostRequest::Drag { page, kind, value } => {
+                    if !self.expanded || self.current_page != ExpandedPage::Plugin(page) {
+                        PluginStatus::InvalidArgument
+                    } else if let Some(window) = self.window {
+                        crate::platform::window().set_plugin_input(window.id(), false, false);
+                        self.update_hit_regions(&window, false);
+                        let item = match kind {
+                            DROP_FILE => winisland_platform::DragItem::File(value.into()),
+                            DROP_TEXT => winisland_platform::DragItem::Text(value),
+                            DROP_LINK => winisland_platform::DragItem::Link(value),
+                            _ => {
+                                extensions.complete(
+                                    request.token,
+                                    request.sequence,
+                                    PluginStatus::InvalidArgument,
+                                );
+                                continue;
+                            }
+                        };
+                        match crate::platform::window().drag_item(window.id(), item) {
+                            Ok(_) => PluginStatus::Ok,
+                            Err(error) => {
+                                log::warn!("Cannot drag shelf item: {error}");
+                                PluginStatus::IoError
+                            }
+                        }
+                    } else {
+                        PluginStatus::StaleHandle
+                    }
+                }
                 HostRequest::ShowPage(id) => {
                     if self.expanded_pages().contains(&ExpandedPage::Plugin(id)) {
                         self.expanded = true;

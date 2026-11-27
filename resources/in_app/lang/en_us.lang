@@ -343,3 +343,5 @@ lingosoul_request_failed=Request failed: {}
 lingosoul_microphone_failed=Microphone unavailable: {}
 lingosoul_microphone_reconnecting=Reconnecting the microphone; text chat is available: {}
 lingosoul_wake_warning=Some wake words are unavailable; manual listening still works: {}
+page_shelf=Shelf
+plugin_shelf_description=Temporarily stash files, text, and links, then drag them to another app.

@@ -31,6 +31,7 @@ static POLL_PENDING: AtomicBool = AtomicBool::new(false);
 static COMPOSITION_CHANGED: AtomicBool = AtomicBool::new(false);
 
 enum LoopEvent {
+    Platform(PlatformEvent),
     Wake,
     Poll,
     Redraw(WindowId),
@@ -40,6 +41,14 @@ thread_local! {
     static ACTIVE_EVENT_LOOP: Cell<*const ActiveEventLoop> = const { Cell::new(std::ptr::null()) };
     static DPI_WRITER: RefCell<Option<(WindowId, InnerSizeWriter)>> = const { RefCell::new(None) };
     static COALESCED_TIMER_ID: Cell<usize> = const { Cell::new(0) };
+}
+
+pub(super) fn send_platform_event(event: PlatformEvent) {
+    if let Some(proxy) = PROXY.get()
+        && proxy.send_event(LoopEvent::Platform(event)).is_err()
+    {
+        log::warn!("Cannot deliver native drag event: event loop closed");
+    }
 }
 
 pub fn wake() {
@@ -319,10 +328,11 @@ impl ApplicationHandler<LoopEvent> for EventAdapter<'_> {
             match event {
                 LoopEvent::Wake => WAKE_PENDING.store(false, Ordering::Release),
                 LoopEvent::Poll => POLL_PENDING.store(false, Ordering::Release),
-                LoopEvent::Redraw(_) => {}
+                LoopEvent::Redraw(_) | LoopEvent::Platform(_) => {}
             }
             self.composition_changed();
             match event {
+                LoopEvent::Platform(event) => self.handler.on_event(event),
                 LoopEvent::Wake => self.handler.on_event(PlatformEvent::Wake),
                 LoopEvent::Poll => {}
                 LoopEvent::Redraw(id) => {
