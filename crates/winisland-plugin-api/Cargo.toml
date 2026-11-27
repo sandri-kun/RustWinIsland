@@ -4,7 +4,6 @@ version = "0.11.0"
 edition = "2024"
 description = "Versioned native plugin ABI for WinIsland, with optional packaging and signing tools"
 repository = "https://github.com/WinIslandProject/WinIsland"
-homepage = "https://github.com/WinIslandProject/WinIsland"
 license = "GPL-3.0-only"
 keywords = ["plugin", "dynamic-island", "winisland"]
 categories = ["api-bindings", "development-tools::build-utils"]
